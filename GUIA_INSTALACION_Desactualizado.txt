@@ -1,0 +1,217 @@
+GUIA DE INSTALACION Y TRASLADO
+Sistema de Monitoreo de Trailers
+================================
+
+Esta guia describe como preparar el proyecto en otra computadora Windows.
+Los comandos estan escritos para PowerShell y se ejecutan desde la carpeta
+raiz del proyecto (donde estan manage.py y requirements.txt).
+
+
+1. REQUISITOS DEL EQUIPO
+------------------------
+
+- Windows 10 u 11.
+- Python 3.11 recomendado. El entorno virtual incluido en esta computadora
+  fue creado para Python 3.11. Django 5.2 requiere Python 3.10 o posterior.
+- MongoDB Community Server 5.0 o posterior, instalado y ejecutandose en el
+  puerto local predeterminado 27017. El codigo crea una coleccion de series
+  temporales, funcionalidad disponible desde MongoDB 5.0.
+- Acceso a Internet durante la instalacion de los paquetes y para la
+  geocodificacion inversa de ubicaciones (servicio Nominatim/OpenStreetMap).
+
+MongoDB Compass es opcional; sirve para inspeccionar la base de datos, pero
+la aplicacion no lo necesita para funcionar.
+
+
+2. ARCHIVOS QUE DEBEN TRASLADARSE
+---------------------------------
+
+Traslada el codigo fuente del proyecto, incluyendo:
+
+- manage.py
+- requirements.txt
+- las carpetas apps, config y services
+- comprobar_mongo.py
+- db.sqlite3, si quieres conservar la base local de Django que exista
+
+No es necesario copiar la carpeta venv. Los entornos virtuales contienen
+rutas y ejecutables asociados a la computadora donde se crearon. Se debe
+crear uno nuevo en el equipo destino.
+
+IMPORTANTE SOBRE LOS DATOS:
+La informacion de trailers, ubicaciones, viajes y alertas se guarda en
+MongoDB, no en db.sqlite3. Copiar db.sqlite3 no traslada esos datos de MongoDB.
+Para trasladar la base MongoDB, utiliza mongodump en la computadora origen
+y mongorestore en la computadora destino.
+
+Ejemplo, con MongoDB ejecutandose en el equipo origen:
+
+  mongodump --uri="mongodb://localhost:27017/monitor_trailers" --out="C:\respaldo_mongo"
+
+En el equipo destino, inicia MongoDB y restaura el respaldo:
+
+  mongorestore --uri="mongodb://localhost:27017" "C:\respaldo_mongo\monitor_trailers"
+
+Guarda el respaldo en una ubicacion segura y verifica que la restauracion
+termine correctamente antes de borrar o dejar de usar el equipo origen.
+
+
+3. INSTALAR PYTHON
+------------------
+
+Instala Python 3.11 para Windows desde python.org. Durante la instalacion,
+activa la opcion para agregar Python al PATH. Abre una terminal nueva y
+verifica:
+
+  py -3.11 --version
+
+Si el comando py no existe, vuelve a instalar Python activando la opcion
+del PATH, o usa la ruta completa de python.exe en los comandos siguientes.
+
+
+4. CREAR EL ENTORNO E INSTALAR PAQUETES
+---------------------------------------
+
+Abre PowerShell en la carpeta raiz del proyecto. Por ejemplo:
+
+  cd "C:\ruta\monitor_trailers"
+
+Crea y activa un entorno virtual limpio:
+
+  py -3.11 -m venv venv
+  .\venv\Scripts\Activate.ps1
+
+Si PowerShell impide activar scripts, puedes usar la activacion de CMD:
+
+  .\venv\Scripts\activate.bat
+
+Actualiza pip e instala los paquetes declarados:
+
+  python -m pip install --upgrade pip
+  python -m pip install -r requirements.txt
+
+El requirements.txt actual declara estas versiones:
+
+- asgiref 3.13.0
+- Django 5.2.20
+- djangorestframework 3.18.3
+- dnspython 2.9.2
+- pymongo 4.20.2
+- python-dotenv 1.2.4
+- sqlparse 0.6.1
+- tzdata 2026.6
+
+Ademas, el codigo importa geopy y requests, pero actualmente esos dos paquetes
+no estan declarados en requirements.txt. Instalalos tambien:
+
+  python -m pip install geopy==2.5.0 requests==2.34.2
+
+Esto es necesario para que Django pueda cargar los servicios de la API. La
+instalacion completa se puede verificar con:
+
+  python -m pip show Django djangorestframework pymongo geopy requests
+
+python-dotenv esta declarado, pero la configuracion actual no carga variables
+desde un archivo .env.
+
+
+5. INSTALAR Y ARRANCAR MONGODB
+------------------------------
+
+Instala MongoDB Community Server 5.0 o posterior. Durante la configuracion,
+deja habilitado el servicio de Windows para que MongoDB pueda iniciarse como
+servicio. La aplicacion espera MongoDB en:
+
+  mongodb://localhost:27017/
+
+Inicia el servicio MongoDB desde la aplicacion Servicios de Windows o desde
+la consola de servicios instalada con MongoDB. Si el servicio se llama
+"MongoDB", tambien se puede iniciar en PowerShell como administrador con:
+
+  Start-Service MongoDB
+
+Comprueba la conexion desde la raiz del proyecto:
+
+  python comprobar_mongo.py
+
+Debe mostrar "CONEXION EXITOSA A MONGODB". Si falla, verifica que el servicio
+este activo y que el puerto 27017 este disponible.
+
+La base de datos monitor_trailers y sus colecciones se crean al usar la
+aplicacion; restaura el respaldo de MongoDB antes de arrancarla si necesitas
+conservar los datos del equipo anterior.
+
+
+6. PREPARAR Y EJECUTAR DJANGO
+-----------------------------
+
+Con el entorno virtual activo y MongoDB iniciado, ejecuta:
+
+  python manage.py check
+  python manage.py migrate
+  python manage.py runserver 127.0.0.1:8000
+
+Abre estas direcciones en el navegador:
+
+- http://127.0.0.1:8000/          Estado del proyecto
+- http://127.0.0.1:8000/api/trailers/   API de trailers
+- http://127.0.0.1:8000/admin/    Administracion de Django
+
+Para detener el servidor, usa Ctrl+C en la terminal.
+
+
+7. OPCIONAL: CARGAR DATOS DE DEMOSTRACION
+-----------------------------------------
+
+Con Django y MongoDB en ejecucion, puedes cargar la flota de ejemplo con:
+
+  python apps\trailers\gps\poblar_flota.py
+
+El script envia solicitudes a la API local, por lo que requiere que el
+servidor este disponible en 127.0.0.1:8000. No lo ejecutes si no quieres
+insertar o modificar registros de ejemplo en la base de datos.
+
+El simulador GPS es otro script opcional:
+
+  python apps\trailers\gps\simulador.py
+
+Requiere que exista previamente el trailer con placa C456XYZ y que tenga un
+viaje creado.
+
+
+8. SERVICIOS EXTERNOS Y NOTAS
+-----------------------------
+
+- La deteccion del pais intenta consultar Nominatim. Necesita Internet; si
+  el servicio falla, el codigo intenta estimar el pais mediante coordenadas.
+- La integracion de envio a Power BI no esta configurada: POWER_BI_PUSH_URL
+  esta vacia en el codigo.
+- SQLite forma parte de Python y no requiere instalarse por separado.
+- Los paquetes listados en requirements.txt son dependencias Python; MongoDB
+  Server y Python se instalan por separado.
+- La configuracion actual usa DEBUG=True y una clave secreta escrita en
+  config/settings.py. Es una configuracion de desarrollo, no debe exponerse
+  directamente a Internet ni usarse tal cual en produccion.
+
+
+9. PROBLEMAS FRECUENTES
+-----------------------
+
+"No module named geopy" o "No module named requests":
+  Activa el entorno virtual y ejecuta el comando de instalacion de geopy y
+  requests indicado en la seccion 4.
+
+"ServerSelectionTimeoutError" al conectar con MongoDB:
+  Comprueba que MongoDB Server este instalado y activo en localhost:27017.
+  La base no tiene que crearse manualmente.
+
+"That port is already in use":
+  Cierra el otro servidor que ocupa el puerto 8000 o inicia Django en otro
+  puerto, por ejemplo:
+    python manage.py runserver 127.0.0.1:8001
+  Si usas otro puerto, ajusta tambien los HOST/PUERTO de los scripts de
+  demostracion.
+
+"py no se reconoce":
+  Reinstala Python y activa la opcion para agregarlo al PATH; despues abre
+  una terminal nueva.
